@@ -12,6 +12,12 @@ import { T106_FIELDS } from '../../../lib/t106/extract.js';
 import { T106_TO_HTML, DONATIONS_HTML_ID } from '../../../lib/t106/mapping.js';
 import { aggregate867, computeWaterfall } from '../../../lib/867/waterfall.js';
 import { net867ToMainForm, net867ToAppendixC } from '../../../lib/867/mapping.js';
+import {
+  BLOCKS,
+  partitionLines,
+  getLineValue,
+  setLineValue,
+} from '../../../lib/867/source-lines.js';
 
 /** Loose shape of the `computeWaterfall` result (the module is plain JS). */
 type Waterfall = {
@@ -37,7 +43,7 @@ type T106Fields = Record<number, number>;
 
 type SourceFile =
   | { name: string; type: 'T106'; fields: T106Fields }
-  | { name: string; type: '867'; f867: Extracted867 }
+  | { name: string; type: '867'; f867: Extracted867; revealed: string[] }
   | { name: string; type: 'unknown' };
 
 type PanelState = {
@@ -164,13 +170,16 @@ function buildPlan(): Plan {
     rows.push({ id, label, value: withOverride(id, value), group, tab: tabOf(id) });
 
   // T106 salary fields (+ donations into txt037) — main tab.
+  // Once any T106 is uploaded, show every mapped field even when extraction returned 0/blank,
+  // so the user can manually fill the ones that failed to extract.
+  const hasT106 = state.files.some((f) => f.type === 'T106');
   const t106 = aggregateT106();
   for (const [numStr, id] of Object.entries(T106_TO_HTML as Record<string, string>)) {
     const v = t106[Number(numStr)] ?? 0;
-    if (v) push(id, (T106_FIELDS as Record<number, string>)[Number(numStr)] ?? id, v, 'Main tab · שכר (T106)');
+    if (hasT106 || v) push(id, (T106_FIELDS as Record<number, string>)[Number(numStr)] ?? id, v, 'Main tab · שכר (T106)');
   }
   const donations = (t106[37] ?? 0) + state.externalDonations;
-  if (donations) push(DONATIONS_HTML_ID, 'תרומות', donations, 'Main tab · שכר (T106)');
+  if (hasT106 || donations) push(DONATIONS_HTML_ID, 'תרומות', donations, 'Main tab · שכר (T106)');
 
   // 867 securities: aggregate + §92 waterfall.
   const f867 = state.files.filter((f): f is Extract<SourceFile, { type: '867' }> => f.type === '867');
@@ -217,6 +226,8 @@ function panelHtml(): string {
         <label class="tap-row"><span>Carry-forward losses (prior years)</span>
           <input id="tap-carry" type="number" min="0" step="1" value="0" /></label>
       </div>
+
+      <div class="tap-sources"></div>
 
       <div class="tap-section tap-summary"></div>
 
@@ -269,6 +280,8 @@ function render(panel: HTMLElement): void {
   (panel.querySelector('#tap-donations') as HTMLInputElement).value = String(state.externalDonations);
   (panel.querySelector('#tap-carry') as HTMLInputElement).value = String(state.carriedForwardLosses);
 
+  renderSources(panel);
+
   const plan = buildPlan();
 
   // Securities summary (read-only review of the §92 proposal)
@@ -305,7 +318,7 @@ function render(panel: HTMLElement): void {
         const present = onPage.has(r.id) ? '✓' : '—';
         return `${groupRow}<tr data-id="${r.id}">
           <td>${escapeHtml(r.label)}</td>
-          <td><input type="number" step="1" value="${r.value}" data-id="${r.id}" /></td>
+          <td><input type="number" step="1" value="${r.value || ''}" data-id="${r.id}" /></td>
           <td><code>${escapeHtml(r.id)}</code></td>
           <td class="tap-onpage">${present}</td>
         </tr>`;
@@ -320,6 +333,95 @@ function addRate(a: Record<string, number>, b: Record<string, number>): Record<s
   const out: Record<string, number> = { ...a };
   for (const [r, v] of Object.entries(b ?? {})) out[r] = (out[r] ?? 0) + v;
   return out;
+}
+
+/** Drop user edits to the securities *destination* fields so a recomputed proposal isn't frozen. */
+function clearSecuritiesOverrides(): void {
+  for (const id of Object.keys(state.overrides)) {
+    if (id in LABELS_867_MAIN || id in LABELS_867_APPENDIX) delete state.overrides[id];
+  }
+}
+
+type Line = { path: string; block: string; label: string; dest: string; subset?: boolean };
+
+/**
+ * Per-broker editable mirror of each 867, laid out by the form's anatomy. Shows the lines that
+ * extracted a value (or were revealed), with a picker to add any other possible line on demand.
+ * Edits write straight into the file's `f867` (see the `.tap-sources` change handler) and re-feed
+ * the §92 waterfall. This is the review surface; the computed summary + destination table follow.
+ */
+function renderSources(panel: HTMLElement): void {
+  const host = panel.querySelector('.tap-sources') as HTMLElement;
+  const files = state.files
+    .map((f, i) => ({ f, i }))
+    .filter((x): x is { f: Extract<SourceFile, { type: '867' }>; i: number } => x.f.type === '867');
+
+  if (!files.length) {
+    host.innerHTML = '';
+    return;
+  }
+
+  const lineRow = (idx: number, line: Line, value: number, removable: boolean) => `
+    <tr>
+      <td class="tap-src-label">${escapeHtml(line.label)}</td>
+      <td><input type="number" step="1" value="${value || ''}" data-file-idx="${idx}" data-path="${line.path}" /></td>
+      <td class="tap-src-dest">${escapeHtml(line.dest)}</td>
+      <td>${removable ? `<button class="tap-src-rm" data-file-idx="${idx}" data-path="${line.path}" aria-label="Remove">×</button>` : ''}</td>
+    </tr>`;
+
+  host.innerHTML = files
+    .map(({ f, i }) => {
+      const { visible, hidden } = partitionLines(f.f867, f.revealed) as {
+        visible: Line[];
+        hidden: Line[];
+      };
+      const revealed = new Set(f.revealed);
+      const info = f.f867 as {
+        meta?: { broker?: string; taxYear?: number; withholdingFileNumber?: string };
+        _warnings?: string[];
+      };
+      const meta = info.meta ?? {};
+      const metaBits = [meta.broker, meta.taxYear, meta.withholdingFileNumber && `תיק ${meta.withholdingFileNumber}`]
+        .filter(Boolean)
+        .map((b) => escapeHtml(String(b)))
+        .join(' · ');
+      const warnings = info._warnings ?? [];
+
+      const blocks = Object.entries(BLOCKS as Record<string, string>)
+        .map(([key, title]) => {
+          const vis = visible.filter((l) => l.block === key);
+          const hid = hidden.filter((l) => l.block === key);
+          if (!vis.length && !hid.length) return '';
+          const rows = vis
+            .map((l) => lineRow(i, l, Math.round(getLineValue(f.f867, l.path)), revealed.has(l.path)))
+            .join('');
+          const picker = hid.length
+            ? `<select class="tap-src-add" data-file-idx="${i}">
+                 <option value="">+ add field…</option>
+                 ${hid.map((l) => `<option value="${l.path}">${escapeHtml(l.label)}</option>`).join('')}
+               </select>`
+            : '';
+          return `
+            <div class="tap-src-block">
+              <h4>${escapeHtml(title)}</h4>
+              <table class="tap-src-table"><tbody>${rows || '<tr><td colspan="4" class="tap-empty">— no values; add a field below —</td></tr>'}</tbody></table>
+              ${picker}
+            </div>`;
+        })
+        .join('');
+
+      return `
+        <div class="tap-section tap-source">
+          <div class="tap-src-head">
+            <span class="tap-badge ok">867</span>
+            <span class="tap-fname">${escapeHtml(f.name)}</span>
+            ${metaBits ? `<span class="tap-src-meta">${metaBits}</span>` : ''}
+          </div>
+          ${warnings.length ? `<div class="tap-notes">${warnings.map((w) => `⚠ ${escapeHtml(w)}`).join('<br>')}</div>` : ''}
+          ${blocks}
+        </div>`;
+    })
+    .join('');
 }
 
 // --- Handlers ----------------------------------------------------------------
@@ -352,9 +454,46 @@ function bindHandlers(panel: HTMLElement): void {
     state.carriedForwardLosses = parseInt((e.target as HTMLInputElement).value, 10) || 0;
     // Carry-forward feeds the §92 waterfall, so drop securities overrides — otherwise an
     // earlier manual edit would freeze a value while the recomputed proposal moves under it.
-    for (const id of Object.keys(state.overrides)) {
-      if (id in LABELS_867_MAIN || id in LABELS_867_APPENDIX) delete state.overrides[id];
+    clearSecuritiesOverrides();
+    persist();
+    render(panel);
+  });
+
+  // Source 867 edits (per broker). Listen on `change` (blur/Enter), not `input`: editing a source
+  // value recomputes the whole waterfall + destination table, and re-rendering on every keystroke
+  // would yank the cursor out of the field. The picker <select> and the reveal-remove button below
+  // also surface here.
+  const sources = panel.querySelector('.tap-sources') as HTMLElement;
+  sources.addEventListener('change', (e) => {
+    const el = e.target as HTMLElement;
+    const idx = Number((el as HTMLElement).dataset.fileIdx);
+    const file = state.files[idx];
+    if (!file || file.type !== '867') return;
+
+    if (el instanceof HTMLSelectElement && el.classList.contains('tap-src-add')) {
+      const path = el.value;
+      if (path && !file.revealed.includes(path)) file.revealed.push(path);
+      el.value = '';
+      persist();
+      render(panel);
+      return;
     }
+    if (el instanceof HTMLInputElement && el.dataset.path) {
+      setLineValue(file.f867, el.dataset.path, parseInt(el.value, 10) || 0);
+      clearSecuritiesOverrides(); // recomputed proposal must not be frozen by stale dest edits
+      persist();
+      render(panel);
+    }
+  });
+  sources.addEventListener('click', (e) => {
+    const btn = (e.target as HTMLElement).closest('.tap-src-rm') as HTMLElement | null;
+    if (!btn) return;
+    const file = state.files[Number(btn.dataset.fileIdx)];
+    if (!file || file.type !== '867') return;
+    const path = btn.dataset.path!;
+    file.revealed = file.revealed.filter((p) => p !== path);
+    setLineValue(file.f867, path, 0); // clearing a manually-added line drops its value too
+    clearSecuritiesOverrides();
     persist();
     render(panel);
   });
@@ -387,7 +526,7 @@ async function onFileUploaded(panel: HTMLElement, file: File): Promise<void> {
     const type = await detectPdfType(file);
     if (type === '867') {
       const f867 = await parse867File(file);
-      state.files.push({ name: file.name, type: '867', f867 });
+      state.files.push({ name: file.name, type: '867', f867, revealed: [] });
       const warns = (f867 as { _warnings?: string[] })._warnings ?? [];
       state.banner = warns.length
         ? { kind: 'warn', text: `${file.name}: 867 parsed. ${warns.join(' ')}` }
@@ -462,7 +601,11 @@ async function loadStoredState(): Promise<void> {
   const stored = await chrome.storage.local.get(STATE_KEY);
   const saved = stored[STATE_KEY] as Partial<PanelState> | undefined;
   if (!saved) return;
-  state.files = saved.files ?? [];
+  state.files = (saved.files ?? []).map((f) =>
+    f.type === '867' && !Array.isArray((f as { revealed?: unknown }).revealed)
+      ? { ...f, revealed: [] }
+      : f
+  );
   state.externalDonations = saved.externalDonations ?? 0;
   state.carriedForwardLosses = saved.carriedForwardLosses ?? 0;
   state.overrides = saved.overrides ?? {};

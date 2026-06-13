@@ -243,6 +243,80 @@
   color: #8c959f;
 }
 
+/* Per-broker 867 source review (editable mirror of the form) */
+#tax-assistant-panel .tap-source {
+  border: 1px solid #d0d7de;
+  border-radius: 6px;
+  padding: 8px;
+  background: #fbfcfd;
+}
+#tax-assistant-panel .tap-src-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+}
+#tax-assistant-panel .tap-src-meta {
+  font-size: 11px;
+  color: #57606a;
+  direction: rtl;
+}
+#tax-assistant-panel .tap-src-block {
+  margin-top: 8px;
+}
+#tax-assistant-panel .tap-src-block h4 {
+  margin: 0 0 4px;
+  font-size: 11px;
+  font-weight: 600;
+  color: #57606a;
+  direction: rtl;
+  text-align: right;
+}
+#tax-assistant-panel table.tap-src-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+#tax-assistant-panel table.tap-src-table td {
+  padding: 3px 6px;
+  border-bottom: 1px solid #eaeef2;
+  vertical-align: middle;
+}
+#tax-assistant-panel td.tap-src-label {
+  direction: rtl;
+  text-align: right;
+}
+#tax-assistant-panel td.tap-src-dest {
+  font-size: 10px;
+  color: #8c959f;
+  direction: rtl;
+  text-align: right;
+}
+#tax-assistant-panel table.tap-src-table input[type='number'] {
+  width: 90px;
+  padding: 2px 4px;
+  font-size: 12px;
+  border: 1px solid #d0d7de;
+  border-radius: 4px;
+}
+#tax-assistant-panel .tap-src-rm {
+  border: none;
+  background: none;
+  color: #cf222e;
+  cursor: pointer;
+  font-size: 14px;
+  padding: 0 4px;
+}
+#tax-assistant-panel select.tap-src-add {
+  margin-top: 4px;
+  font-size: 11px;
+  padding: 2px 4px;
+  border: 1px solid #d0d7de;
+  border-radius: 4px;
+  background: #fff;
+  direction: rtl;
+}
+
 /* Fill-targets grouping + on-page marker */
 #tax-assistant-panel table.tap-fields tr.tap-group td {
   background: #f6f8fa;

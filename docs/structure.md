@@ -24,10 +24,12 @@
 │       ├── layout.js               # Pure: pdfjs positioned items → row model (browser path)
 │       ├── waterfall.js            # Pure: aggregate867 + §92 loss-offset (computeWaterfall)
 │       ├── mapping.js              # 867 fields → Appendix C / 1301 field codes + fill maps
+│       ├── source-lines.js         # Pure: editable 867 source-field catalog + get/set + partition
 │       └── parse-node.js           # Node adapter (pdf-parse getTable + getText)
 ├── test/                           # node --test suites
 │   ├── 867.test.mjs                # 867 extractor tests (IBI + Psagot samples)
 │   ├── 867-browser-parity.test.mjs # browser layout path == getTable path (legacy pdfjs)
+│   ├── 867-source-lines.test.mjs   # source-line catalog get/set + show/picker partition
 │   └── waterfall.test.mjs          # §92 waterfall + fill-map tests
 ├── extension/                      # Chrome MV3 extension
 │   ├── manifest.json
