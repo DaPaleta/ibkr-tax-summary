@@ -61,3 +61,23 @@ values** over gross-only, and supplied the **Section 92 directive** (חוזר 10
   shown in the summary but only the confirmed ids are filled.
 - Inflationary-amount (3.5:1) and foreign-loss ordering — surfaced as warnings, not computed.
 - Tightening host permissions to `secapp.taxes.gov.il` once live field ids are confirmed.
+
+## 2026-06-13 — 867 source review (step 4)
+
+**User:** The 867 isn't presented understandably. Reproduce the 106 way — show extracted data
+relative to the 867 form so the user can review the extraction with a clear mapping of where it
+fits in the input form. Detail goes to one input form (נספח ג) and summary to another (different
+URL), so a clear separation of *data source* vs *where it goes* helps users verify.
+
+**Clarified:** editable source fields, **per broker**, keeping the computed summary too. Unlike 106,
+do **not** present all possible fields when 0/empty — the 867 has many cells; show populated ones
+and let the user **select a possible field on demand** and add a value manually.
+
+**Decisions (ADR-002):**
+- Editable source that re-feeds the §92 waterfall (read-only would re-create the T106 bug; 867
+  extraction is known to misread image-only/merged/multi-broker PDFs).
+- Mutate the file's `f867` in place — no override map / file id / storage migration (avoids the
+  index-splice hazard of `state.files`); `f.revealed` remembers on-demand picker choices.
+- `change`-not-`input` on source inputs to avoid the cursor jump on recompute.
+- `dest` annotations are a descriptive review aid; the destination fill-table (waterfall +
+  mapping.js) stays the source of truth for what is auto-filled, so unwired rates degrade honestly.

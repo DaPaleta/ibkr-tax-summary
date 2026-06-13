@@ -62,3 +62,21 @@ mapping doc's worked examples.
 - Field codes for unpopulated Appendix C cells are read from screenshots, not the live form.
 - The 2025 sample does **not** apply 2024's 678 carry-forward loss — documented as a likely sample
   oversight, not the rule.
+
+## Step 4 — editable per-broker 867 source review (current)
+
+Mirror "the T106 way" for 867: let the user review the extraction against the source form and
+correct/add values. See `docs/decisions/ADR-002-867-source-review-ui.md`.
+
+- `lib/867/source-lines.js` (pure): catalog of possible 867 source lines (by the form's anatomy,
+  rate buckets per block) + `getLineValue`/`setLineValue` (in-place on `f867`) + `partitionLines`
+  (shown vs picker). Tested in `test/867-source-lines.test.mjs`.
+- `panel.ts`: per-broker editable source sections; show only populated lines by default + an
+  on-demand "+ add field" picker; edits mutate `f.f867` in place (re-feeds the waterfall for free);
+  `f.revealed: string[]` remembers picker choices; source inputs fire on `change` (no cursor jump);
+  a source edit clears securities destination overrides. Computed summary retained.
+
+Acceptance (step 4): uploading an 867 shows its extracted fields laid out like the form, editable;
+adding/editing a value recomputes the §92 summary + destination table; only non-zero lines show
+until the user adds more. `tsc` + build clean; `node --test` green (data-dependent 867 tests need
+the local sample PDFs named as the tests expect).

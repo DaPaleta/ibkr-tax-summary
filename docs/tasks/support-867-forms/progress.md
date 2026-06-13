@@ -79,3 +79,34 @@
   tab (`detectCurrentTab`), and on Fill routes off-tab fields ("N field(s) belong to the נספח ג tab
   — switch there and Fill again"). Guides the user rather than auto-navigating. tsc + build clean.
 - Recorded `form-1301-portal-tabs` memory; added a "Portal tabs" callout to the mapping doc.
+
+## 2026-06-13 (always-show T106 fields)
+
+- User: when a T106 fails to extract some fields, the panel dropped them entirely, so there was no
+  blank to fill manually. Fix in `panel.ts` `buildPlan`: once any T106 is uploaded (`hasT106`), emit
+  **every** mapped T106 field (and donations) even when extraction returned 0 — gated by
+  `hasT106 || v` instead of `if (v)`. Render zeros as blank inputs (`value="${r.value || ''}"`) so
+  the user types into empty fields, not over a "0". Fill path unchanged: blanks → no override → 0 →
+  skipped by `if (r.value)`. Rebuilt; both changes verified in `dist/content-main.js`.
+- Slight scope deviation (T106 panel UX, not 867) — small shared-panel fix, logged here at user request.
+
+## 2026-06-13 (editable per-broker 867 source review)
+
+- User: reproduce "the 106 way" for 867 — show extracted data laid out relative to the 867 form so
+  the user can review the extraction and see where each value maps in the input form (detail → נספח ג,
+  summary → main tab, different URLs). Editable source, per broker. Unlike 106: don't show all
+  possible fields (867 has many rate×row cells) — show populated ones, let the user add any other on
+  demand and fill it manually.
+- New pure module `lib/867/source-lines.js` (catalog + get/set + partition) + test
+  `test/867-source-lines.test.mjs` (7 tests, green).
+- `panel.ts`: per-broker editable source sections (867 א+ב / 867 ג blocks) with broker meta +
+  extraction warnings; populated-only with a "+ add field" picker; edits mutate `f.f867` in place so
+  `aggregate867`/`computeWaterfall` recompute with no override-map/fileId/migration (advisor steer);
+  `change`-not-`input` to avoid cursor jump; source edits clear securities dest overrides;
+  `f.revealed` persists picker choices; load-time migration defaults `revealed: []`. CSS for the new
+  blocks. `dest` notes are descriptive only and degrade honestly for unwired rates.
+- Verified: tsc clean, vite build clean, `node --test` 20/20 with the local Psagot sample named as
+  the tests expect (4 failures otherwise are the gitignored data filename mismatch, not the change);
+  integration check confirms an added gain flows through the §92 offset. ADR-002 recorded.
+- NOT yet done: loading the built extension in Chrome to watch the recompute visually — flagged to
+  the user as the remaining manual verification.
